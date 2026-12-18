@@ -34,7 +34,7 @@ const TABS:Record<string,Tab>={
 };
 type Navigation={primary:string[];financial:string[];tools:string[];resources:string[];settings:string[];financialOpen:boolean;toolsOpen:boolean;settingsOpen:boolean};
 const DEFAULT:Navigation={
- primary:["Businesses","Employees","Influencers","Social Media Agencies","News Agencies"],
+ primary:["Businesses","Employees","Influencers","Social Media Agencies","News Agencies","Kindle Books"],
  financial:["Financial ledger","Profits","Expenditures","Investments","Rewards","Savings"],
  tools:["ChatGPT Project Creator","Instagram Account Opener","POD Merch Generator"],
  resources:["Short Form Video Templates","Reference App(s) Screenshot Library","Reference Website(s) Screenshot Library"],
@@ -43,7 +43,7 @@ const DEFAULT:Navigation={
 };
 const groupKeys:GroupKey[]=["primary","financial","tools","resources","settings"];
 const sidebarIcons:Record<string,string>={
- Businesses:"▦",Employees:"♙",Influencers:"✦","Social Media Agencies":"◎","News Agencies":"▤",
+ Businesses:"▦",Employees:"♙",Influencers:"✦","Social Media Agencies":"◎","News Agencies":"▤","Kindle Books":"▣",
  "Financial Overview":"◫",Tools:"⌘",Settings:"⚙",Account:"♙",
  "Financial ledger":"▥",Profits:"↗",Expenditures:"↘",Investments:"◇",Rewards:"★",Savings:"▣",
  "ChatGPT Project Creator":"⊞","Instagram Account Opener":"◎","POD Merch Generator":"▧",
@@ -308,6 +308,7 @@ export default function Dashboard({email,userId,signOutAction}:{email?:string;us
      <div className="eyebrow">APPLICATION WORKSPACE</div><h1>{activeApp}</h1>
      <div className="hq-source-panel"><h2>Workspace not configured</h2><p>This application has been added to your launcher. Its pages, integrations, and execution workflows have not been connected yet.</p></div>
     </section>
+    :page==="Kindle Books"?<section className="hq-source-page"><div className="eyebrow">KINDLE BOOKS</div><h1>Kindle Books</h1><div className="hq-source-panel"><h2>The Shrinkage Fix — Daily Companion</h2><p>Mobile-friendly personal checklist, reminder settings, and measurement journal.</p><a href="https://kindle-books-shrinkage-fix.vercel.app" target="_blank" rel="noopener noreferrer">Open companion app ↗</a></div></section>
     :page==="Businesses"?<BusinessPlanner userId={userId}/>
     :page==="Employees"?<AIEmployeeDirectory userId={userId} onOpenScreenshotLibrary={()=>{setActiveApp("Media Magic");setMediaPage("App Screenshot Library");setContextOpen(true);}} onOpenWebsiteLibrary={()=>{setActiveApp("Media Magic");setMediaPage("Website Screenshot Library");setContextOpen(true);}}/>
     :page==="Account"?<AccountSettings userId={userId} initialEmail={email} signOutAction={signOutAction}/>
