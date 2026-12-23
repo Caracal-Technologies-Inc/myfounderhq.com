@@ -4,15 +4,23 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 class WorkspaceElement {
-  WorkspaceElement(this.id, this.title, this.body);
+  WorkspaceElement(this.id, this.title, this.body, {this.kind = 'content', this.span = 12});
   final String id;
   String title;
   String body;
+  final String kind;
+  int span;
 
   factory WorkspaceElement.fromJson(Map<String, dynamic> json) =>
-      WorkspaceElement(json['id'] as String, json['title'] as String, json['body'] as String);
+      WorkspaceElement(
+        json['id'] as String, json['title'] as String, json['body'] as String,
+        kind: json['kind'] as String? ?? 'content',
+        span: const [4, 6, 12].contains(json['span']) ? json['span'] as int : 12,
+      );
 
-  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'body': body};
+  Map<String, dynamic> toJson() => {
+    'id': id, 'title': title, 'body': body, 'kind': kind, 'span': span,
+  };
 }
 
 class WorkspacePage {

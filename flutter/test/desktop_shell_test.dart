@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myfounderhq_flutter/desktop_shell.dart';
 import 'package:myfounderhq_flutter/workspace_store.dart';
+import 'package:myfounderhq_flutter/workspace_widgets.dart';
 
 void main() {
   void desktopSize(WidgetTester tester) {
@@ -41,7 +42,7 @@ void main() {
     final original = firstStore.load();
     final category = WorkspaceCategory(original.allocateId(), 'Custom', []);
     final page = WorkspacePage(original.allocateId(), 'Page A', []);
-    final element = WorkspaceElement(original.allocateId(), 'Element', 'My notes');
+    final element = WorkspaceElement(original.allocateId(), 'Element', 'My notes', span: 6);
     page.elements.add(element);
     category.pages.add(page);
     original.categories.add(category);
@@ -53,6 +54,8 @@ void main() {
     expect(saved.pages.single.id, page.id);
     expect(saved.pages.single.elements.single.id, element.id);
     expect(saved.pages.single.elements.single.body, 'My notes');
+    expect(saved.pages.single.elements.single.kind, 'content');
+    expect(saved.pages.single.elements.single.span, 6);
     expect(reopened.allocateId(), isNot(element.id));
     saved.title = 'Renamed';
     nextStore.save(reopened);
@@ -125,14 +128,16 @@ void main() {
     await tester.tap(find.text('Rename page'));
     await tester.pumpAndSettle();
     await saveName(tester, 'Home inventory');
-    await tester.tap(find.widgetWithText(FilledButton, 'Add element'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Add widget'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Content'));
     await tester.pumpAndSettle();
     await saveName(tester, 'Cables', body: 'Check the storage bin');
     expect(find.text('Cables'), findsOneWidget);
     expect(find.text('Check the storage bin'), findsOneWidget);
-    await tester.tap(find.byTooltip('Manage element Cables'));
+    await tester.tap(find.byTooltip('Manage widget Cables'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit element'));
+    await tester.tap(find.text('Edit widget'));
     await tester.pumpAndSettle();
     await saveName(tester, 'USB cables', body: 'Count every cable');
     expect(find.text('USB cables'), findsOneWidget);
@@ -152,14 +157,79 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('USB cables'), findsOneWidget);
     expect(find.text('Count every cable'), findsOneWidget);
-    await tester.tap(find.byTooltip('Manage element USB cables'));
+    await tester.tap(find.byTooltip('Manage widget USB cables'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete element'));
+    await tester.tap(find.text('Delete widget'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await tester.pumpAndSettle();
     expect(find.text('USB cables'), findsNothing);
     expect(store.load().categories.last.pages.last.elements, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('old Build 6 data loads as full-width content and sizing adapts to small windows', () {
+    final legacy = WorkspaceElement.fromJson({'id': 'old', 'title': 'Existing', 'body': 'Notes'});
+    expect(legacy.kind, 'content');
+    expect(legacy.span, 12);
+    expect(WorkspaceWidgetRegistry.find(legacy.kind)?.name, 'Content');
+    expect(WorkspaceWidgetCanvas.cardWidth(300, 6), 300);
+    expect(WorkspaceWidgetCanvas.cardWidth(800, 6), 394);
+    expect(WorkspaceWidgetCanvas.cardWidth(800, 4), closeTo(258.67, 0.01));
+  });
+
+  testWidgets('widgets resize side by side, reorder and persist', (tester) async {
+    desktopSize(tester);
+    final store = WorkspaceStore.memory();
+    final document = store.load();
+    final page = document.categories.first.pages.first;
+    final first = WorkspaceElement(document.allocateId(), 'Widget A', 'First');
+    final second = WorkspaceElement(document.allocateId(), 'Widget B', 'Second');
+    page.elements.addAll([first, second]);
+    store.save(document);
+    await tester.pumpWidget(MyFounderHqDesktop(store: store));
+    await tester.tap(find.text('Daily Objectives'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Overview'));
+    await tester.pumpAndSettle();
+
+    final a = find.byKey(ValueKey('widget-${first.id}'));
+    final b = find.byKey(ValueKey('widget-${second.id}'));
+    expect(tester.getTopLeft(b).dy, greaterThan(tester.getTopLeft(a).dy));
+
+    for (final label in ['Widget A', 'Widget B']) {
+      await tester.tap(find.byTooltip('Manage widget $label'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Half width'));
+      await tester.pumpAndSettle();
+    }
+    expect(tester.getTopLeft(b).dy, closeTo(tester.getTopLeft(a).dy, 0.1));
+    expect(tester.getTopLeft(b).dx, greaterThan(tester.getTopLeft(a).dx));
+    expect(store.load().categories.first.pages.first.elements.map((item) => item.span), [6, 6]);
+
+    await tester.tap(find.byTooltip('Manage widget Widget B'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move earlier'));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(b).dx, lessThan(tester.getTopLeft(a).dx));
+    expect(store.load().categories.first.pages.first.elements.map((item) => item.id), [second.id, first.id]);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(MyFounderHqDesktop(store: store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Daily Objectives'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Overview'));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(b).dx, lessThan(tester.getTopLeft(a).dx));
+    expect(tester.getTopLeft(b).dy, closeTo(tester.getTopLeft(a).dy, 0.1));
+
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(a).dy, greaterThan(tester.getTopLeft(b).dy));
+    expect(tester.getTopLeft(a).dx, closeTo(tester.getTopLeft(b).dx, 0.1));
+    expect(store.load().categories.first.pages.first.elements.map((item) => item.span), [6, 6]);
     expect(tester.takeException(), isNull);
   });
 
@@ -178,7 +248,7 @@ void main() {
     await tester.tap(find.text('Overview'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Add category'), findsNothing);
-    expect(find.widgetWithText(FilledButton, 'Add element'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Add widget'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

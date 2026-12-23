@@ -20,7 +20,7 @@ The previous application's directory is retained as a versioned backup; this ini
 
 ## Editable workspaces
 
-Use the plus beside Workspaces to add a category. Each category's menu allows adding pages, renaming, and deleting the category. Pages have their own rename/delete menu and Add element button. Elements have a name and optional notes; their menu allows editing or deleting them. Deletion requires confirmation.
+Use the plus beside Workspaces to add a category. Each category's menu allows adding pages, renaming, and deleting the category. Pages have their own rename/delete menu and Add widget button. Widgets are independent instances of reusable widget types. The first supported type is Content (a name and optional notes). Deletion requires confirmation.
 
 Changes are saved locally for the current OS user outside the app install directory:
 
@@ -28,3 +28,7 @@ Changes are saved locally for the current OS user outside the app install direct
 - macOS: `~/Library/Application Support/MyFounderHQ/workspaces.json`
 
 The last saved file is retained as `workspaces.json.bak`. The workspace document is local plain JSON, not a cloud-synced or encrypted store. An unreadable data file disables editing rather than overwriting the file with defaults.
+
+## Widget canvas
+
+Every page uses the same responsive widget canvas. Select Add widget and choose a widget type. Open the widget menu to select full, half, or one-third width; move it earlier or later in the page; edit it; or delete it. Smaller windows automatically stack tiles when there is insufficient space, without changing their saved widths. Existing Build 6 elements load as full-width Content widgets. Widget type, order and width are saved in the same local workspace data file. Drag-and-drop placement and further functional widget types are not part of this build.

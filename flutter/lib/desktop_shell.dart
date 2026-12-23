@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'desktop_update.dart';
 import 'workspace_store.dart';
+import 'workspace_widgets.dart';
 
 const _accent = Color(0xFF6253B5);
 const _ink = Color(0xFF252638);
@@ -222,9 +223,22 @@ class _DesktopHomeState extends State<DesktopHome> {
     }
   }
 
-  Future<void> _editElement(WorkspaceCategory category, WorkspacePage page, [WorkspaceElement? element]) async {
+  Future<void> _addWidget(WorkspaceCategory category, WorkspacePage page) async {
+    if (_storageError != null) return;
+    final kind = await showDialog<String>(
+      context: context,
+      builder: (context) => const WorkspaceWidgetPicker(),
+    );
+    if (!mounted || kind == null) return;
+    await _editElement(category, page, kind: kind);
+  }
+
+  Future<void> _editElement(WorkspaceCategory category, WorkspacePage page, {
+    WorkspaceElement? element, String kind = 'content',
+  }) async {
+    final type = WorkspaceWidgetRegistry.find(element?.kind ?? kind);
     final result = await _edit(
-      heading: element == null ? 'Add element' : 'Edit element',
+      heading: element == null ? 'Add ${type?.name ?? "content"} widget' : 'Edit widget',
       initialTitle: element?.title ?? '', initialBody: element?.body ?? '',
       withBody: true,
     );
@@ -232,7 +246,7 @@ class _DesktopHomeState extends State<DesktopHome> {
     _commit((draft) {
       final elements = draft.page(category.id, page.id).elements;
       if (element == null) {
-        elements.add(WorkspaceElement(draft.allocateId(), result.$1, result.$2));
+        elements.add(WorkspaceElement(draft.allocateId(), result.$1, result.$2, kind: kind));
       } else {
         final edited = elements.firstWhere((item) => item.id == element.id);
         edited.title = result.$1;
@@ -241,8 +255,24 @@ class _DesktopHomeState extends State<DesktopHome> {
     });
   }
 
+  void _resizeWidget(WorkspaceCategory category, WorkspacePage page, WorkspaceElement element, int span) {
+    if (!(const [4, 6, 12]).contains(span)) return;
+    _commit((draft) {
+      draft.page(category.id, page.id).elements.firstWhere((item) => item.id == element.id).span = span;
+    });
+  }
+
+  void _moveWidget(WorkspaceCategory category, WorkspacePage page, WorkspaceElement element, int delta) {
+    _commit((draft) {
+      final elements = draft.page(category.id, page.id).elements;
+      final index = elements.indexWhere((item) => item.id == element.id);
+      if (index < 0 || index + delta < 0 || index + delta >= elements.length) return;
+      elements.insert(index + delta, elements.removeAt(index));
+    });
+  }
+
   Future<void> _deleteElement(WorkspaceCategory category, WorkspacePage page, WorkspaceElement element) async {
-    final confirmed = await _confirmDelete(element.title, 'This removes the element and its notes.');
+    final confirmed = await _confirmDelete(element.title, 'This removes the widget and its content.');
     if (!mounted || !confirmed) return;
     _commit((draft) => draft.page(category.id, page.id).elements.removeWhere((item) => item.id == element.id));
   }
@@ -522,7 +552,7 @@ class _DesktopHomeState extends State<DesktopHome> {
         padding: const EdgeInsets.all(20),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 780),
+            constraints: const BoxConstraints(maxWidth: 1200),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -567,11 +597,11 @@ class _DesktopHomeState extends State<DesktopHome> {
                   spacing: 12,
                   runSpacing: 10,
                   children: [
-                    Text('Elements (${page.elements.length})', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
+                    Text('Widgets (${page.elements.length})', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
                     FilledButton.icon(
-                      onPressed: _storageError == null ? () => _editElement(category, page) : null,
+                      onPressed: _storageError == null ? () => _addWidget(category, page) : null,
                       icon: const Icon(Icons.add, size: 18),
-                      label: const Text('Add element'),
+                      label: const Text('Add widget'),
                     ),
                   ],
                 ),
@@ -582,49 +612,17 @@ class _DesktopHomeState extends State<DesktopHome> {
                     decoration: BoxDecoration(
                       color: _rail, border: Border.all(color: _line), borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Text('No elements yet. Add one to start building this page.',
+                    child: const Text('No widgets yet. Add your first widget to build this page.',
                       textAlign: TextAlign.center, style: TextStyle(color: _muted)),
                   ),
-                for (final element in page.elements)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      border: Border.all(color: _line),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SelectableText(element.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                              if (element.body.isNotEmpty) ...[
-                                const SizedBox(height: 7),
-                                SelectableText(element.body, style: const TextStyle(color: _muted, height: 1.4)),
-                              ],
-                            ],
-                          ),
-                        ),
-                        PopupMenuButton<String>(
-                          tooltip: 'Manage element ${element.title}',
-                          enabled: _storageError == null,
-                          onSelected: (choice) {
-                            switch (choice) {
-                              case 'edit': _editElement(category, page, element);
-                              case 'delete': _deleteElement(category, page, element);
-                            }
-                          },
-                          itemBuilder: (context) => const [
-                            PopupMenuItem(value: 'edit', child: Text('Edit element')),
-                            PopupMenuItem(value: 'delete', child: Text('Delete element')),
-                          ],
-                        ),
-                      ],
-                    ),
+                if (page.elements.isNotEmpty)
+                  WorkspaceWidgetCanvas(
+                    elements: page.elements,
+                    editable: _storageError == null,
+                    onEdit: (element) => _editElement(category, page, element: element),
+                    onDelete: (element) => _deleteElement(category, page, element),
+                    onResize: (element, span) => _resizeWidget(category, page, element, span),
+                    onMove: (element, delta) => _moveWidget(category, page, element, delta),
                   ),
               ],
             ),
