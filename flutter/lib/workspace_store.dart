@@ -1,0 +1,164 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+class WorkspaceElement {
+  WorkspaceElement(this.id, this.title, this.body);
+  final String id;
+  String title;
+  String body;
+
+  factory WorkspaceElement.fromJson(Map<String, dynamic> json) =>
+      WorkspaceElement(json['id'] as String, json['title'] as String, json['body'] as String);
+
+  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'body': body};
+}
+
+class WorkspacePage {
+  WorkspacePage(this.id, this.title, this.elements);
+  final String id;
+  String title;
+  final List<WorkspaceElement> elements;
+
+  factory WorkspacePage.fromJson(Map<String, dynamic> json) => WorkspacePage(
+        json['id'] as String,
+        json['title'] as String,
+        (json['elements'] as List<dynamic>)
+            .map((value) => WorkspaceElement.fromJson(value as Map<String, dynamic>))
+            .toList(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'elements': elements.map((element) => element.toJson()).toList(),
+      };
+}
+
+class WorkspaceCategory {
+  WorkspaceCategory(this.id, this.title, this.pages, {this.target});
+  final String id;
+  String title;
+  final List<WorkspacePage> pages;
+  final int? target;
+
+  factory WorkspaceCategory.fromJson(Map<String, dynamic> json) => WorkspaceCategory(
+        json['id'] as String,
+        json['title'] as String,
+        (json['pages'] as List<dynamic>)
+            .map((value) => WorkspacePage.fromJson(value as Map<String, dynamic>))
+            .toList(),
+        target: json['target'] as int?,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'target': target,
+        'pages': pages.map((page) => page.toJson()).toList(),
+      };
+}
+
+class WorkspaceDocument {
+  WorkspaceDocument(this.categories, {this.nextId = 1});
+  final List<WorkspaceCategory> categories;
+  int nextId;
+
+  factory WorkspaceDocument.defaults() {
+    const defaults = <String, int>{
+      'Daily Objectives': 3,
+      'Maintenance Areas': 8,
+      'Biblical Commandments': 10,
+      'Commercial Commandments': 10,
+      'Commercial Accounts': 8,
+      'Commercial Outputs': 8,
+      'Task Organization Methods': 5,
+      'Task Completion Methods': 5,
+      'Product Launch Rules': 3,
+    };
+    return WorkspaceDocument([
+      for (final (index, entry) in defaults.entries.indexed)
+        WorkspaceCategory('seed-category-$index', entry.key,
+            [WorkspacePage('seed-page-$index', 'Overview', [])], target: entry.value),
+    ]);
+  }
+
+  factory WorkspaceDocument.fromJson(Map<String, dynamic> json) {
+    if (json['schema'] != 1) throw const FormatException('Unsupported workspace data version.');
+    final document = WorkspaceDocument(
+      (json['categories'] as List<dynamic>)
+          .map((value) => WorkspaceCategory.fromJson(value as Map<String, dynamic>))
+          .toList(),
+      nextId: json['nextId'] as int,
+    );
+    if (document.nextId < 1) throw const FormatException('Invalid workspace data.');
+    final ids = <String>{};
+    for (final category in document.categories) {
+      if (!ids.add(category.id)) throw const FormatException('Duplicate workspace ID.');
+      for (final page in category.pages) {
+        if (!ids.add(page.id)) throw const FormatException('Duplicate workspace ID.');
+        for (final element in page.elements) {
+          if (!ids.add(element.id)) throw const FormatException('Duplicate workspace ID.');
+        }
+      }
+    }
+    return document;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'schema': 1,
+        'nextId': nextId,
+        'categories': categories.map((category) => category.toJson()).toList(),
+      };
+
+  WorkspaceDocument copy() => WorkspaceDocument.fromJson(toJson());
+  WorkspaceCategory category(String id) => categories.firstWhere((item) => item.id == id);
+  WorkspacePage page(String categoryId, String pageId) =>
+      category(categoryId).pages.firstWhere((item) => item.id == pageId);
+
+  String allocateId() => 'local-${nextId++}';
+}
+
+/// The data directory is deliberately outside the versioned application install.
+/// The application can be updated or rolled back without replacing the workspaces.
+class WorkspaceStore {
+  WorkspaceStore(this.file);
+  WorkspaceStore.memory() : file = null;
+  final File? file;
+  WorkspaceDocument? _memory;
+
+  static WorkspaceStore forCurrentUser() {
+    final home = Platform.environment[Platform.isWindows ? 'LOCALAPPDATA' : 'HOME'];
+    if (home == null || home.isEmpty) throw StateError('User data directory is unavailable.');
+    final directory = Platform.isWindows
+        ? p.join(home, 'MyFounderHQ', 'data')
+        : Platform.isMacOS
+            ? p.join(home, 'Library', 'Application Support', 'MyFounderHQ')
+            : p.join(home, '.local', 'share', 'MyFounderHQ');
+    return WorkspaceStore(File(p.join(directory, 'workspaces.json')));
+  }
+
+  WorkspaceDocument load() {
+    final target = file;
+    if (target == null) return _memory?.copy() ?? WorkspaceDocument.defaults();
+    final backup = File('${target.path}.bak');
+    final source = target.existsSync() ? target : backup;
+    if (!source.existsSync()) return WorkspaceDocument.defaults();
+    return WorkspaceDocument.fromJson(jsonDecode(source.readAsStringSync()) as Map<String, dynamic>);
+  }
+
+  void save(WorkspaceDocument document) {
+    final target = file;
+    if (target == null) {
+      _memory = document.copy();
+      return;
+    }
+    target.parent.createSync(recursive: true);
+    final temporary = File('${target.path}.tmp');
+    temporary.writeAsStringSync(jsonEncode(document.toJson()), flush: true);
+    // Keep the last saved version in case an interrupted replacement leaves no primary file.
+    if (target.existsSync()) target.copySync('${target.path}.bak');
+    temporary.renameSync(target.path);
+  }
+}

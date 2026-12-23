@@ -1,13 +1,76 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myfounderhq_flutter/desktop_shell.dart';
+import 'package:myfounderhq_flutter/workspace_store.dart';
 
 void main() {
-  testWidgets('desktop navigation, account menu and footer actions', (tester) async {
-    tester.view.physicalSize = const Size(1100, 720);
+  void desktopSize(WidgetTester tester) {
+    tester.view.physicalSize = const Size(1100, 1000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+  }
+
+  Future<void> saveName(WidgetTester tester, String name, {String? body}) async {
+    await tester.enterText(find.byType(TextFormField).first, name);
+    if (body != null) {
+      await tester.enterText(find.byType(TextFormField).at(1), body);
+    }
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+  }
+
+  test('initial workspaces preserve the nine groups and 60 planned entries', () {
+    final document = WorkspaceDocument.defaults();
+    expect(document.categories.map((category) => category.title), [
+      'Daily Objectives', 'Maintenance Areas', 'Biblical Commandments',
+      'Commercial Commandments', 'Commercial Accounts', 'Commercial Outputs',
+      'Task Organization Methods', 'Task Completion Methods', 'Product Launch Rules',
+    ]);
+    expect(document.categories.fold<int>(0, (sum, category) => sum + category.target!), 60);
+    expect(document.categories.every((category) => category.pages.single.title == 'Overview'), isTrue);
+  });
+
+  test('workspace document persists nested data, IDs, names and notes outside the app', () {
+    final directory = Directory.systemTemp.createTempSync('mfhq-workspace-test-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final file = File('${directory.path}${Platform.pathSeparator}workspaces.json');
+    final firstStore = WorkspaceStore(file);
+    final original = firstStore.load();
+    final category = WorkspaceCategory(original.allocateId(), 'Custom', []);
+    final page = WorkspacePage(original.allocateId(), 'Page A', []);
+    final element = WorkspaceElement(original.allocateId(), 'Element', 'My notes');
+    page.elements.add(element);
+    category.pages.add(page);
+    original.categories.add(category);
+    firstStore.save(original);
+    final nextStore = WorkspaceStore(file);
+    final reopened = nextStore.load();
+    final saved = reopened.category(category.id);
+    expect(saved.title, 'Custom');
+    expect(saved.pages.single.id, page.id);
+    expect(saved.pages.single.elements.single.id, element.id);
+    expect(saved.pages.single.elements.single.body, 'My notes');
+    expect(reopened.allocateId(), isNot(element.id));
+    saved.title = 'Renamed';
+    nextStore.save(reopened);
+    expect(firstStore.load().category(category.id).title, 'Renamed');
+    expect(File('${file.path}.bak').existsSync(), isTrue);
+  });
+
+  test('unreadable workspace data is rejected rather than silently replaced', () {
+    final directory = Directory.systemTemp.createTempSync('mfhq-corrupt-test-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final file = File('${directory.path}${Platform.pathSeparator}workspaces.json');
+    file.writeAsStringSync('not JSON');
+    expect(() => WorkspaceStore(file).load(), throwsFormatException);
+    expect(file.readAsStringSync(), 'not JSON');
+  });
+
+  testWidgets('desktop shell retains hide, update, account, and voice controls', (tester) async {
+    desktopSize(tester);
     await tester.pumpWidget(const MyFounderHqDesktop());
     expect(find.byTooltip('Check for updates'), findsOneWidget);
     expect(find.byTooltip('Voice assistant'), findsOneWidget);
@@ -16,18 +79,14 @@ void main() {
     expect(find.byTooltip('Check for updates'), findsNothing);
     await tester.tap(find.byTooltip('Show navigation'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Check for updates'), findsOneWidget);
-    expect(find.text('Employees'), findsNothing);
-    expect(find.text('Pinned'), findsNothing);
+    expect(find.byTooltip('Add category'), findsOneWidget);
     await tester.tap(find.text('Daily Objectives'));
     await tester.pumpAndSettle();
-    expect(find.text('Overview (3)'), findsOneWidget);
-    await tester.tap(find.text('Overview (3)'));
+    await tester.tap(find.text('Overview'));
     await tester.pumpAndSettle();
-    expect(find.text('3 of 60 principles • Individual elements not connected yet.'), findsOneWidget);
+    expect(find.text('Daily Objectives · 0 / 3 planned elements in this category'), findsOneWidget);
     await tester.tap(find.byTooltip('Account menu'));
     await tester.pumpAndSettle();
-    expect(find.text('Profile'), findsOneWidget);
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
     expect(find.text('Your account is not connected yet.'), findsOneWidget);
@@ -39,44 +98,72 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('nine principle workspaces preserve all 60 slots and order', (tester) async {
-    tester.view.physicalSize = const Size(1100, 1000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(const MyFounderHqDesktop());
-    const groups = <String, int>{
-      'Daily Objectives': 3,
-      'Maintenance Areas': 8,
-      'Biblical Commandments': 10,
-      'Commercial Commandments': 10,
-      'Commercial Accounts': 8,
-      'Commercial Outputs': 8,
-      'Task Organization Methods': 5,
-      'Task Completion Methods': 5,
-      'Product Launch Rules': 3,
-    };
-    expect(groups.values.fold<int>(0, (sum, count) => sum + count), 60);
-    for (final group in groups.entries) {
-      final row = find.text(group.key).first;
-      await tester.scrollUntilVisible(row, 100, scrollable: find.byType(Scrollable).first);
-      await tester.tap(row);
-      await tester.pumpAndSettle();
-      final overview = find.text('Overview (${group.value})');
-      await tester.scrollUntilVisible(overview, 100, scrollable: find.byType(Scrollable).first);
-      await tester.tap(overview);
-      await tester.pumpAndSettle();
-      expect(find.text('${group.value} of 60 principles • Individual elements not connected yet.'), findsOneWidget);
-      await tester.tap(find.text('Home').first);
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(row, 100, scrollable: find.byType(Scrollable).first);
-      await tester.tap(row);
-      await tester.pumpAndSettle();
-    }
+  testWidgets('add and rename category, add page, edit element, and reopen saved workspace', (tester) async {
+    desktopSize(tester);
+    final store = WorkspaceStore.memory();
+    await tester.pumpWidget(MyFounderHqDesktop(store: store));
+    await tester.tap(find.byTooltip('Add category'));
+    await tester.pumpAndSettle();
+    await saveName(tester, 'Custom workspace');
+    expect(find.text('Custom workspace / Overview'), findsOneWidget);
+    final manage = find.byTooltip('Manage Custom workspace');
+    await tester.scrollUntilVisible(manage, 150, scrollable: find.byType(Scrollable).first);
+    await tester.tap(manage);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename category'));
+    await tester.pumpAndSettle();
+    await saveName(tester, 'Personal systems');
+    expect(find.text('Personal systems / Overview'), findsOneWidget);
+    await tester.tap(find.byTooltip('Manage Personal systems'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add page'));
+    await tester.pumpAndSettle();
+    await saveName(tester, 'Inventory');
+    expect(find.text('Personal systems / Inventory'), findsOneWidget);
+    await tester.tap(find.byTooltip('Manage page'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename page'));
+    await tester.pumpAndSettle();
+    await saveName(tester, 'Home inventory');
+    await tester.tap(find.widgetWithText(FilledButton, 'Add element'));
+    await tester.pumpAndSettle();
+    await saveName(tester, 'Cables', body: 'Check the storage bin');
+    expect(find.text('Cables'), findsOneWidget);
+    expect(find.text('Check the storage bin'), findsOneWidget);
+    await tester.tap(find.byTooltip('Manage element Cables'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit element'));
+    await tester.pumpAndSettle();
+    await saveName(tester, 'USB cables', body: 'Count every cable');
+    expect(find.text('USB cables'), findsOneWidget);
+    expect(find.text('Count every cable'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(MyFounderHqDesktop(store: store));
+    await tester.pumpAndSettle();
+    final reopened = find.text('Personal systems');
+    await tester.scrollUntilVisible(reopened, 150, scrollable: find.byType(Scrollable).first);
+    await tester.tap(reopened);
+    await tester.pumpAndSettle();
+    final page = find.text('Home inventory');
+    await tester.scrollUntilVisible(page, 150, scrollable: find.byType(Scrollable).first);
+    await tester.tap(page);
+    await tester.pumpAndSettle();
+    expect(find.text('USB cables'), findsOneWidget);
+    expect(find.text('Count every cable'), findsOneWidget);
+    await tester.tap(find.byTooltip('Manage element USB cables'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete element'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('USB cables'), findsNothing);
+    expect(store.load().categories.last.pages.last.elements, isEmpty);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('compact workspace has an overlay navigation drawer', (tester) async {
+  testWidgets('compact layout opens sidebar and navigates to a page', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -85,10 +172,13 @@ void main() {
     expect(find.byTooltip('Check for updates'), findsNothing);
     await tester.tap(find.byTooltip('Show navigation'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Check for updates'), findsOneWidget);
-    await tester.tap(find.byTooltip('Close navigation'));
+    expect(find.byTooltip('Add category'), findsOneWidget);
+    await tester.tap(find.text('Daily Objectives'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Check for updates'), findsNothing);
+    await tester.tap(find.text('Overview'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Add category'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Add element'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

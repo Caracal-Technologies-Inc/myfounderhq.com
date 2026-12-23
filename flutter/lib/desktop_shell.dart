@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'desktop_update.dart';
+import 'workspace_store.dart';
 
 const _accent = Color(0xFF6253B5);
 const _ink = Color(0xFF252638);
@@ -8,11 +9,13 @@ const _rail = Color(0xFFF5F6FA);
 const _line = Color(0xFFE4E6EF);
 
 void main() {
-  runApp(const MyFounderHqDesktop());
+  runApp(const MyFounderHqDesktop(persistent: true));
 }
 
 class MyFounderHqDesktop extends StatelessWidget {
-  const MyFounderHqDesktop({super.key});
+  const MyFounderHqDesktop({super.key, this.store, this.persistent = false});
+  final WorkspaceStore? store;
+  final bool persistent;
 
   @override
   Widget build(BuildContext context) {
@@ -33,13 +36,15 @@ class MyFounderHqDesktop extends StatelessWidget {
           displayColor: _ink,
         ),
       ),
-      home: const DesktopHome(),
+      home: DesktopHome(store: store, persistent: persistent),
     );
   }
 }
 
 class DesktopHome extends StatefulWidget {
-  const DesktopHome({super.key});
+  const DesktopHome({super.key, this.store, this.persistent = false});
+  final WorkspaceStore? store;
+  final bool persistent;
   @override
   State<DesktopHome> createState() => _DesktopHomeState();
 }
@@ -52,17 +57,217 @@ class _DesktopHomeState extends State<DesktopHome> {
   String? _status;
   String _section = 'Home';
   final Set<String> _expanded = {};
-  static const _groups = <String, (IconData, int)>{
-    'Daily Objectives': (Icons.task_alt, 3),
-    'Maintenance Areas': (Icons.home_repair_service_outlined, 8),
-    'Biblical Commandments': (Icons.menu_book_outlined, 10),
-    'Commercial Commandments': (Icons.rule_outlined, 10),
-    'Commercial Accounts': (Icons.account_balance_wallet_outlined, 8),
-    'Commercial Outputs': (Icons.inventory_2_outlined, 8),
-    'Task Organization Methods': (Icons.view_list_outlined, 5),
-    'Task Completion Methods': (Icons.checklist_outlined, 5),
-    'Product Launch Rules': (Icons.rocket_launch_outlined, 3),
-  };
+  WorkspaceDocument _document = WorkspaceDocument.defaults();
+  late final WorkspaceStore _store;
+  String? _categoryId;
+  String? _pageId;
+  String? _storageError;
+
+  static const _seedIcons = [
+    Icons.task_alt, Icons.home_repair_service_outlined, Icons.menu_book_outlined,
+    Icons.rule_outlined, Icons.account_balance_wallet_outlined, Icons.inventory_2_outlined,
+    Icons.view_list_outlined, Icons.checklist_outlined, Icons.rocket_launch_outlined,
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    try {
+      _store = widget.store ??
+          (widget.persistent ? WorkspaceStore.forCurrentUser() : WorkspaceStore.memory());
+      _document = _store.load();
+    } catch (_) {
+      _storageError = 'Workspace data could not be opened. Editing is disabled to protect your saved data.';
+    }
+  }
+
+  IconData _categoryIcon(WorkspaceCategory category) {
+    final index = int.tryParse(category.id.replaceFirst('seed-category-', ''));
+    return index != null && index >= 0 && index < _seedIcons.length
+        ? _seedIcons[index] : Icons.folder_outlined;
+  }
+
+  bool _commit(void Function(WorkspaceDocument) change) {
+    if (_storageError != null) return false;
+    try {
+      final draft = _document.copy();
+      change(draft);
+      _store.save(draft);
+      setState(() => _document = draft);
+      return true;
+    } catch (_) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Could not save workspace changes. Your previous data was kept.'),
+      ));
+      return false;
+    }
+  }
+
+  WorkspaceCategory? get _selectedCategory {
+    if (_categoryId == null) return null;
+    for (final category in _document.categories) {
+      if (category.id == _categoryId) return category;
+    }
+    return null;
+  }
+
+  WorkspacePage? get _selectedPage {
+    final category = _selectedCategory;
+    if (category == null) return null;
+    for (final page in category.pages) {
+      if (page.id == _pageId) return page;
+    }
+    return null;
+  }
+
+  void _openPage(String categoryId, String pageId) {
+    setState(() {
+      _categoryId = categoryId;
+      _pageId = pageId;
+      _section = 'Workspace';
+      _expanded.add(categoryId);
+      _compactSidebar = false;
+    });
+  }
+
+  Future<(String, String)?> _edit({
+    required String heading,
+    String initialTitle = '',
+    String initialBody = '',
+    bool withBody = false,
+    Iterable<String> reserved = const [],
+  }) async {
+    if (_storageError != null) return null;
+    return showDialog<(String, String)>(
+      context: context,
+      builder: (context) => _WorkspaceEditorDialog(
+        heading: heading, initialTitle: initialTitle, initialBody: initialBody,
+        withBody: withBody, reserved: reserved,
+      ),
+    );
+  }
+
+  Future<bool> _confirmDelete(String title, String explanation) async {
+    if (_storageError != null) return false;
+    return await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete $title?'),
+        content: Text(explanation),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+        ],
+      ),
+    ) ?? false;
+  }
+
+  Future<void> _addCategory() async {
+    final result = await _edit(heading: 'Add category',
+      reserved: _document.categories.map((item) => item.title));
+    if (!mounted || result == null) return;
+    late String categoryId;
+    late String pageId;
+    if (_commit((draft) {
+      categoryId = draft.allocateId();
+      pageId = draft.allocateId();
+      draft.categories.add(WorkspaceCategory(categoryId, result.$1,
+        [WorkspacePage(pageId, 'Overview', [])]));
+    })) {
+      _openPage(categoryId, pageId);
+    }
+  }
+
+  Future<void> _renameCategory(WorkspaceCategory category) async {
+    final result = await _edit(heading: 'Rename category', initialTitle: category.title,
+      reserved: _document.categories.where((item) => item.id != category.id).map((item) => item.title));
+    if (!mounted || result == null) return;
+    _commit((draft) => draft.category(category.id).title = result.$1);
+  }
+
+  Future<void> _addPage(WorkspaceCategory category) async {
+    final result = await _edit(heading: 'Add page',
+      reserved: category.pages.map((page) => page.title));
+    if (!mounted || result == null) return;
+    late String pageId;
+    if (_commit((draft) {
+      pageId = draft.allocateId();
+      draft.category(category.id).pages.add(WorkspacePage(pageId, result.$1, []));
+    })) {
+      _openPage(category.id, pageId);
+    }
+  }
+
+  Future<void> _deleteCategory(WorkspaceCategory category) async {
+    final confirmed = await _confirmDelete(category.title, 'This removes the category, all of its pages and their elements.');
+    if (!mounted || !confirmed) return;
+    if (_commit((draft) => draft.categories.removeWhere((item) => item.id == category.id))) {
+      _expanded.remove(category.id);
+      if (_categoryId == category.id) _openSection('Home');
+    }
+  }
+
+  Future<void> _renamePage(WorkspaceCategory category, WorkspacePage page) async {
+    final result = await _edit(heading: 'Rename page', initialTitle: page.title,
+      reserved: category.pages.where((item) => item.id != page.id).map((item) => item.title));
+    if (!mounted || result == null) return;
+    _commit((draft) => draft.page(category.id, page.id).title = result.$1);
+  }
+
+  Future<void> _deletePage(WorkspaceCategory category, WorkspacePage page) async {
+    final confirmed = await _confirmDelete(page.title, 'This removes the page and every element inside it.');
+    if (!mounted || !confirmed) return;
+    if (_commit((draft) => draft.category(category.id).pages.removeWhere((item) => item.id == page.id))) {
+      if (_pageId == page.id) _openSection('Home');
+    }
+  }
+
+  Future<void> _editElement(WorkspaceCategory category, WorkspacePage page, [WorkspaceElement? element]) async {
+    final result = await _edit(
+      heading: element == null ? 'Add element' : 'Edit element',
+      initialTitle: element?.title ?? '', initialBody: element?.body ?? '',
+      withBody: true,
+    );
+    if (!mounted || result == null) return;
+    _commit((draft) {
+      final elements = draft.page(category.id, page.id).elements;
+      if (element == null) {
+        elements.add(WorkspaceElement(draft.allocateId(), result.$1, result.$2));
+      } else {
+        final edited = elements.firstWhere((item) => item.id == element.id);
+        edited.title = result.$1;
+        edited.body = result.$2;
+      }
+    });
+  }
+
+  Future<void> _deleteElement(WorkspaceCategory category, WorkspacePage page, WorkspaceElement element) async {
+    final confirmed = await _confirmDelete(element.title, 'This removes the element and its notes.');
+    if (!mounted || !confirmed) return;
+    _commit((draft) => draft.page(category.id, page.id).elements.removeWhere((item) => item.id == element.id));
+  }
+
+  Widget _categoryMenu(WorkspaceCategory category) => PopupMenuButton<String>(
+    tooltip: 'Manage ${category.title}',
+    enabled: _storageError == null,
+    padding: EdgeInsets.zero,
+    onSelected: (choice) {
+      switch (choice) {
+        case 'add': _addPage(category);
+        case 'rename': _renameCategory(category);
+        case 'delete': _deleteCategory(category);
+      }
+    },
+    itemBuilder: (context) => const [
+      PopupMenuItem(value: 'add', child: Text('Add page')),
+      PopupMenuItem(value: 'rename', child: Text('Rename category')),
+      PopupMenuItem(value: 'delete', child: Text('Delete category')),
+    ],
+    child: const Padding(
+      padding: EdgeInsets.all(5),
+      child: Icon(Icons.more_horiz, size: 18, color: _muted),
+    ),
+  );
 
   Future<void> _check() async {
     if (_busy) return;
@@ -105,6 +310,8 @@ class _DesktopHomeState extends State<DesktopHome> {
   void _openSection(String section) {
     setState(() {
       _section = section;
+      _categoryId = null;
+      _pageId = null;
       _compactSidebar = false;
     });
   }
@@ -202,38 +409,60 @@ class _DesktopHomeState extends State<DesktopHome> {
             selected: _section == 'Home',
             onTap: () => _openSection('Home'),
           ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(20, 22, 20, 5),
-            child: Text('WORKSPACES', style: TextStyle(color: _muted, letterSpacing: 1.1, fontSize: 10, fontWeight: FontWeight.w700)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 13, 10, 2),
+            child: Row(
+              children: [
+                const Expanded(child: Text('WORKSPACES', style: TextStyle(color: _muted, letterSpacing: 1.1, fontSize: 10, fontWeight: FontWeight.w700))),
+                IconButton(
+                  tooltip: 'Add category',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _storageError == null ? _addCategory : null,
+                  icon: const Icon(Icons.add, size: 20, color: _accent),
+                ),
+              ],
+            ),
           ),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.only(bottom: 10),
               children: [
-                for (final group in _groups.entries) ...[
+                for (final category in _document.categories) ...[
                   _navRow(
-                    icon: group.value.$1,
-                    label: group.key,
-                    selected: _section == group.key,
+                    icon: _categoryIcon(category),
+                    label: category.title,
+                    selected: _categoryId == category.id,
                     onTap: () => setState(() {
-                      if (!_expanded.add(group.key)) {
-                        _expanded.remove(group.key);
+                      if (!_expanded.add(category.id)) {
+                        _expanded.remove(category.id);
                       }
                     }),
-                    trailing: Icon(
-                      _expanded.contains(group.key) ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
-                      size: 19,
-                      color: _muted,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(_expanded.contains(category.id) ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
+                          size: 17, color: _muted),
+                        _categoryMenu(category),
+                      ],
                     ),
                   ),
-                  if (_expanded.contains(group.key))
-                    _navRow(
-                      icon: Icons.subdirectory_arrow_right,
-                      label: 'Overview (${group.value.$2})',
-                      nested: true,
-                      selected: _section == group.key,
-                      onTap: () => _openSection(group.key),
-                    ),
+                  if (_expanded.contains(category.id)) ...[
+                    for (final page in category.pages)
+                      _navRow(
+                        icon: Icons.article_outlined,
+                        label: page.title,
+                        nested: true,
+                        selected: _pageId == page.id,
+                        onTap: () => _openPage(category.id, page.id),
+                      ),
+                    if (category.pages.isEmpty)
+                      _navRow(
+                        icon: Icons.add,
+                        label: 'Add page',
+                        nested: true,
+                        onTap: () => _addPage(category),
+                      ),
+                  ],
                 ],
               ],
             ),
@@ -287,12 +516,130 @@ class _DesktopHomeState extends State<DesktopHome> {
     );
   }
 
+  Widget _pageContent(WorkspaceCategory category, WorkspacePage page) {
+    final total = category.pages.fold<int>(0, (sum, item) => sum + item.elements.length);
+    return SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 780),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(page.title, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 5),
+                          Text(
+                            category.target == null
+                              ? category.title
+                              : '${category.title} · $total / ${category.target} planned elements in this category',
+                            style: const TextStyle(color: _muted, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'Manage page',
+                      enabled: _storageError == null,
+                      onSelected: (choice) {
+                        switch (choice) {
+                          case 'rename': _renamePage(category, page);
+                          case 'delete': _deletePage(category, page);
+                        }
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(value: 'rename', child: Text('Rename page')),
+                        PopupMenuItem(value: 'delete', child: Text('Delete page')),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 22),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 10,
+                  children: [
+                    Text('Elements (${page.elements.length})', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
+                    FilledButton.icon(
+                      onPressed: _storageError == null ? () => _editElement(category, page) : null,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Add element'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                if (page.elements.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(26),
+                    decoration: BoxDecoration(
+                      color: _rail, border: Border.all(color: _line), borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text('No elements yet. Add one to start building this page.',
+                      textAlign: TextAlign.center, style: TextStyle(color: _muted)),
+                  ),
+                for (final element in page.elements)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      border: Border.all(color: _line),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SelectableText(element.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                              if (element.body.isNotEmpty) ...[
+                                const SizedBox(height: 7),
+                                SelectableText(element.body, style: const TextStyle(color: _muted, height: 1.4)),
+                              ],
+                            ],
+                          ),
+                        ),
+                        PopupMenuButton<String>(
+                          tooltip: 'Manage element ${element.title}',
+                          enabled: _storageError == null,
+                          onSelected: (choice) {
+                            switch (choice) {
+                              case 'edit': _editElement(category, page, element);
+                              case 'delete': _deleteElement(category, page, element);
+                            }
+                          },
+                          itemBuilder: (context) => const [
+                            PopupMenuItem(value: 'edit', child: Text('Edit element')),
+                            PopupMenuItem(value: 'delete', child: Text('Delete element')),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+  }
+
   Widget _workspace({required bool wide}) {
     final navigationOpen = wide ? _wideSidebar : _compactSidebar;
-    final group = _groups[_section];
-    final bodyText = group != null
-        ? '${group.$2} of 60 principles • Individual elements not connected yet.'
-        : switch (_section) {
+    final category = _selectedCategory;
+    final page = _selectedPage;
+    final title = category != null && page != null
+        ? '${category.title} / ${page.title}' : _section;
+    final bodyText = switch (_section) {
       'Home' => null,
       'Profile' => 'Your account is not connected yet.',
       'About' => 'MyFounderHQ desktop • Build $desktopBuild',
@@ -319,7 +666,7 @@ class _DesktopHomeState extends State<DesktopHome> {
               ),
               const SizedBox(width: 6),
               Expanded(child: Text(
-                _section,
+                title,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
               )),
@@ -327,6 +674,11 @@ class _DesktopHomeState extends State<DesktopHome> {
             ],
           ),
         ),
+        if (_storageError != null)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(_storageError!, style: const TextStyle(color: Colors.redAccent)),
+          ),
         if (_progress != null) LinearProgressIndicator(value: _progress),
         if (_status != null)
           Padding(
@@ -344,7 +696,7 @@ class _DesktopHomeState extends State<DesktopHome> {
             ),
           ),
         Expanded(
-          child: Center(
+          child: category != null && page != null ? _pageContent(category, page) : Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -355,7 +707,7 @@ class _DesktopHomeState extends State<DesktopHome> {
                     height: 70,
                     decoration: BoxDecoration(color: const Color(0xFFF0EDFA), borderRadius: BorderRadius.circular(20)),
                     alignment: Alignment.center,
-                    child: Icon(_groups[_section]?.$1 ?? Icons.space_dashboard_outlined, size: 32, color: _accent),
+                    child: Icon(Icons.space_dashboard_outlined, size: 32, color: _accent),
                   ),
                   const SizedBox(height: 18),
                   Text(_section == 'Home' ? 'MyFounderHQ' : _section,
@@ -415,4 +767,84 @@ class _DesktopHomeState extends State<DesktopHome> {
       ),
     );
   }
+}
+
+class _WorkspaceEditorDialog extends StatefulWidget {
+  const _WorkspaceEditorDialog({
+    required this.heading, required this.initialTitle, required this.initialBody,
+    required this.withBody, required this.reserved,
+  });
+  final String heading;
+  final String initialTitle;
+  final String initialBody;
+  final bool withBody;
+  final Iterable<String> reserved;
+
+  @override
+  State<_WorkspaceEditorDialog> createState() => _WorkspaceEditorDialogState();
+}
+
+class _WorkspaceEditorDialogState extends State<_WorkspaceEditorDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final _title = TextEditingController(text: widget.initialTitle);
+  late final _body = TextEditingController(text: widget.initialBody);
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _body.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_formKey.currentState?.validate() != true) return;
+    Navigator.pop(context, (_title.text.trim(), _body.text));
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: Text(widget.heading),
+    content: SizedBox(
+      width: 440,
+      child: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _title,
+              autofocus: true,
+              maxLength: 100,
+              textInputAction: widget.withBody ? TextInputAction.next : TextInputAction.done,
+              decoration: const InputDecoration(labelText: 'Name', border: OutlineInputBorder()),
+              validator: (value) {
+                final name = (value ?? '').trim();
+                if (name.isEmpty) return 'Enter a name.';
+                if (widget.reserved.any((item) => item.trim().toLowerCase() == name.toLowerCase())) {
+                  return 'This name already exists.';
+                }
+                return null;
+              },
+              onFieldSubmitted: widget.withBody ? null : (_) => _submit(),
+            ),
+            if (widget.withBody) ...[
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _body,
+                minLines: 3,
+                maxLines: 10,
+                keyboardType: TextInputType.multiline,
+                decoration: const InputDecoration(labelText: 'Notes / content (optional)', border: OutlineInputBorder()),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(onPressed: _submit, child: const Text('Save')),
+    ],
+  );
 }

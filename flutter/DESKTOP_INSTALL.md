@@ -16,3 +16,15 @@ Use the button in the app header. It checks the fixed public GitHub release chan
 The SHA-256 check provides transport/integrity validation against GitHub metadata, not independent publisher signing. Treat this as a development-only distribution channel. Do not embed GitHub tokens, Supabase service-role keys or user data in update packages.
 
 The previous application's directory is retained as a versioned backup; this initial mechanism does not automatically delete backups or verify long-term app health post-launch. Data must be stored separately from the install directory before migrating real user data.
+
+
+## Editable workspaces
+
+Use the plus beside Workspaces to add a category. Each category's menu allows adding pages, renaming, and deleting the category. Pages have their own rename/delete menu and Add element button. Elements have a name and optional notes; their menu allows editing or deleting them. Deletion requires confirmation.
+
+Changes are saved locally for the current OS user outside the app install directory:
+
+- Windows: `%LOCALAPPDATA%\MyFounderHQ\data\workspaces.json`
+- macOS: `~/Library/Application Support/MyFounderHQ/workspaces.json`
+
+The last saved file is retained as `workspaces.json.bak`. The workspace document is local plain JSON, not a cloud-synced or encrypted store. An unreadable data file disables editing rather than overwriting the file with defaults.
