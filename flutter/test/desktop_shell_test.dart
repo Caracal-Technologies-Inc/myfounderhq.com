@@ -17,12 +17,14 @@ void main() {
     await tester.tap(find.byTooltip('Show navigation'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Check for updates'), findsOneWidget);
-    await tester.tap(find.text('Employees'));
+    expect(find.text('Employees'), findsNothing);
+    expect(find.text('Pinned'), findsNothing);
+    await tester.tap(find.text('Daily Objectives'));
     await tester.pumpAndSettle();
-    expect(find.text('Overview'), findsOneWidget);
-    await tester.tap(find.text('Overview'));
+    expect(find.text('Overview (3)'), findsOneWidget);
+    await tester.tap(find.text('Overview (3)'));
     await tester.pumpAndSettle();
-    expect(find.text('This workspace is not connected to data yet.'), findsOneWidget);
+    expect(find.text('3 of 60 principles • Individual elements not connected yet.'), findsOneWidget);
     await tester.tap(find.byTooltip('Account menu'));
     await tester.pumpAndSettle();
     expect(find.text('Profile'), findsOneWidget);
@@ -34,6 +36,43 @@ void main() {
     expect(find.text('HQ voice assistant'), findsOneWidget);
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('nine principle workspaces preserve all 60 slots and order', (tester) async {
+    tester.view.physicalSize = const Size(1100, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MyFounderHqDesktop());
+    const groups = <String, int>{
+      'Daily Objectives': 3,
+      'Maintenance Areas': 8,
+      'Biblical Commandments': 10,
+      'Commercial Commandments': 10,
+      'Commercial Accounts': 8,
+      'Commercial Outputs': 8,
+      'Task Organization Methods': 5,
+      'Task Completion Methods': 5,
+      'Product Launch Rules': 3,
+    };
+    expect(groups.values.fold<int>(0, (sum, count) => sum + count), 60);
+    for (final group in groups.entries) {
+      final row = find.text(group.key).first;
+      await tester.scrollUntilVisible(row, 100, scrollable: find.byType(Scrollable).first);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      final overview = find.text('Overview (${group.value})');
+      await tester.scrollUntilVisible(overview, 100, scrollable: find.byType(Scrollable).first);
+      await tester.tap(overview);
+      await tester.pumpAndSettle();
+      expect(find.text('${group.value} of 60 principles • Individual elements not connected yet.'), findsOneWidget);
+      await tester.tap(find.text('Home').first);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(row, 100, scrollable: find.byType(Scrollable).first);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+    }
     expect(tester.takeException(), isNull);
   });
 

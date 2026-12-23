@@ -52,19 +52,16 @@ class _DesktopHomeState extends State<DesktopHome> {
   String? _status;
   String _section = 'Home';
   final Set<String> _expanded = {};
-  static const _groups = <String, IconData>{
-    'Pinned': Icons.push_pin_outlined,
-    'Employees': Icons.people_outline,
-    'Profits': Icons.insights_outlined,
-    'Businesses': Icons.business_center_outlined,
-    'Devices': Icons.devices_outlined,
-    'Plugins': Icons.extension_outlined,
-    'Skills': Icons.school_outlined,
-    'Services': Icons.handyman_outlined,
-    'Departments': Icons.account_tree_outlined,
-    'Projects': Icons.folder_outlined,
-    'Settings': Icons.settings_outlined,
-    'Recents': Icons.history,
+  static const _groups = <String, (IconData, int)>{
+    'Daily Objectives': (Icons.task_alt, 3),
+    'Maintenance Areas': (Icons.home_repair_service_outlined, 8),
+    'Biblical Commandments': (Icons.menu_book_outlined, 10),
+    'Commercial Commandments': (Icons.rule_outlined, 10),
+    'Commercial Accounts': (Icons.account_balance_wallet_outlined, 8),
+    'Commercial Outputs': (Icons.inventory_2_outlined, 8),
+    'Task Organization Methods': (Icons.view_list_outlined, 5),
+    'Task Completion Methods': (Icons.checklist_outlined, 5),
+    'Product Launch Rules': (Icons.rocket_launch_outlined, 3),
   };
 
   Future<void> _check() async {
@@ -150,6 +147,7 @@ class _DesktopHomeState extends State<DesktopHome> {
                 const SizedBox(width: 11),
                 Expanded(child: Text(
                   label,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: selected ? _accent : _ink,
@@ -214,7 +212,7 @@ class _DesktopHomeState extends State<DesktopHome> {
               children: [
                 for (final group in _groups.entries) ...[
                   _navRow(
-                    icon: group.value,
+                    icon: group.value.$1,
                     label: group.key,
                     selected: _section == group.key,
                     onTap: () => setState(() {
@@ -231,7 +229,7 @@ class _DesktopHomeState extends State<DesktopHome> {
                   if (_expanded.contains(group.key))
                     _navRow(
                       icon: Icons.subdirectory_arrow_right,
-                      label: 'Overview',
+                      label: 'Overview (${group.value.$2})',
                       nested: true,
                       selected: _section == group.key,
                       onTap: () => _openSection(group.key),
@@ -291,7 +289,10 @@ class _DesktopHomeState extends State<DesktopHome> {
 
   Widget _workspace({required bool wide}) {
     final navigationOpen = wide ? _wideSidebar : _compactSidebar;
-    final bodyText = switch (_section) {
+    final group = _groups[_section];
+    final bodyText = group != null
+        ? '${group.$2} of 60 principles • Individual elements not connected yet.'
+        : switch (_section) {
       'Home' => null,
       'Profile' => 'Your account is not connected yet.',
       'About' => 'MyFounderHQ desktop • Build $desktopBuild',
@@ -354,7 +355,7 @@ class _DesktopHomeState extends State<DesktopHome> {
                     height: 70,
                     decoration: BoxDecoration(color: const Color(0xFFF0EDFA), borderRadius: BorderRadius.circular(20)),
                     alignment: Alignment.center,
-                    child: Icon(_groups[_section] ?? Icons.space_dashboard_outlined, size: 32, color: _accent),
+                    child: Icon(_groups[_section]?.$1 ?? Icons.space_dashboard_outlined, size: 32, color: _accent),
                   ),
                   const SizedBox(height: 18),
                   Text(_section == 'Home' ? 'MyFounderHQ' : _section,
