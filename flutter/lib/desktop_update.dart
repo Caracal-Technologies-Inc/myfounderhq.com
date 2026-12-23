@@ -36,7 +36,9 @@ DesktopRelease? selectDesktopRelease(List<dynamic> releases, int current, String
       final size = asset['size'];
       if (url != 'https://github.com/$_repo/releases/download/$tag/$assetName' ||
           digest is! String || !RegExp(r'^sha256:[a-fA-F0-9]{64}$').hasMatch(digest) ||
-          size is! int || size <= 0 || size > 1073741824) continue;
+          size is! int || size <= 0 || size > 1073741824) {
+        continue;
+      }
       best = DesktopRelease(build, Uri.parse(url as String), digest.substring(7).toLowerCase(), size);
     }
   }

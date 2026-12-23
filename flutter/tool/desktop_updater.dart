@@ -18,7 +18,9 @@ File marker(Directory app) => File(Platform.isWindows
 
 bool validInstall(Directory app) {
   if (FileSystemEntity.typeSync(app.path, followLinks: false) != FileSystemEntityType.directory ||
-      !marker(app).existsSync()) return false;
+      !marker(app).existsSync()) {
+    return false;
+  }
   return Platform.isWindows
       ? File(p.join(app.path, 'myfounderhq_flutter.exe')).existsSync() &&
         File(p.join(app.path, 'myfounderhq_updater.exe')).existsSync()
