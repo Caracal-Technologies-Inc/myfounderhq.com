@@ -1,0 +1,77 @@
+name: MyFounderHQ native desktop builds
+on:
+  workflow_dispatch:
+  push:
+    branches: [native-desktop]
+    paths:
+      - 'flutter/**'
+      - '.github/workflows/native-desktop.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-2025
+    defaults:
+      run:
+        working-directory: flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+      - run: flutter create --platforms=windows --no-pub .
+      - run: flutter pub get
+      - run: flutter analyze lib/desktop_shell.dart
+      - run: flutter build windows --release --target lib/desktop_shell.dart
+      - name: Package Windows application
+        shell: pwsh
+        run: |
+          $release = 'build/windows/x64/runner/Release'
+          if (!(Test-Path -LiteralPath "$release/myfounderhq_flutter.exe")) {
+            throw 'Expected Windows executable was not produced.'
+          }
+          Compress-Archive -Path "$release/*" -DestinationPath MyFounderHQ-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyFounderHQ-Windows-x64
+          path: flutter/MyFounderHQ-Windows-x64.zip
+          if-no-files-found: error
+
+  macos:
+    name: macOS (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: Intel
+          - runner: macos-15
+            arch: AppleSilicon
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+      - run: flutter create --platforms=macos --no-pub .
+      - run: flutter pub get
+      - run: flutter analyze lib/desktop_shell.dart
+      - run: flutter build macos --release --target lib/desktop_shell.dart
+      - name: Package macOS application
+        run: |
+          app="$(find build/macos/Build/Products/Release -maxdepth 1 -type d -name '*.app' -print -quit)"
+          test -n "$app" || { echo 'No macOS application was produced.'; exit 1; }
+          ditto -c -k --sequesterRsrc --keepParent "$app" "MyFounderHQ-macOS-${{ matrix.arch }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyFounderHQ-macOS-${{ matrix.arch }}
+          path: flutter/MyFounderHQ-macOS-${{ matrix.arch }}.zip
+          if-no-files-found: error
