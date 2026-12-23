@@ -28,7 +28,7 @@ jobs:
       - run: flutter analyze lib/desktop_shell.dart
       - run: flutter analyze lib/desktop_update.dart
       - run: flutter analyze tool/desktop_updater.dart
-      - run: flutter test test/desktop_update_test.dart
+      - run: flutter test test/desktop_update_test.dart test/desktop_shell_test.dart
       - run: flutter build windows --release --target lib/desktop_shell.dart --dart-define=DESKTOP_BUILD=${{ github.run_number }} --dart-define=DESKTOP_ASSET=MyFounderHQ-Windows-x64.zip
       - name: Build and package updater
         shell: pwsh
@@ -128,7 +128,7 @@ jobs:
   publish:
     name: Publish desktop update
     runs-on: ubuntu-latest
-    needs: [windows, macos_arm]
+    needs: [windows]
     permissions:
       contents: write
     steps:
@@ -136,20 +136,31 @@ jobs:
         with:
           name: MyFounderHQ-Windows-x64
           path: packages/windows
-      - uses: actions/download-artifact@v4
-        with:
-          name: MyFounderHQ-macOS-AppleSilicon
-          path: packages/mac
       - name: Create versioned test release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "desktop-v$GITHUB_RUN_NUMBER" \
             packages/windows/MyFounderHQ-Windows-x64.zip \
-            packages/mac/MyFounderHQ-macOS-AppleSilicon.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "MyFounderHQ Desktop Build $GITHUB_RUN_NUMBER" \
             --notes "Development build for direct desktop installation. Unsigned Windows and ad-hoc signed macOS; not a production release." --prerelease
+
+  publish_arm:
+    name: Add Apple Silicon Mac package to update release
+    runs-on: ubuntu-latest
+    needs: [publish, macos_arm]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MyFounderHQ-macOS-AppleSilicon
+          path: packages/mac
+      - name: Publish Apple Silicon asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "desktop-v$GITHUB_RUN_NUMBER" packages/mac/MyFounderHQ-macOS-AppleSilicon.zip --repo "$GITHUB_REPOSITORY"
 
   publish_intel:
     name: Add Intel Mac package to update release
