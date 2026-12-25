@@ -5,6 +5,7 @@ on:
     branches: [native-desktop]
     paths:
       - 'flutter/**'
+      - 'packages/core_desktop/**'
       - '.github/workflows/native-desktop.yml'
 
 permissions:
@@ -28,7 +29,7 @@ jobs:
       - run: flutter analyze lib/desktop_shell.dart
       - run: flutter analyze lib/desktop_update.dart
       - run: flutter analyze tool/desktop_updater.dart
-      - run: flutter test test/desktop_update_test.dart test/desktop_shell_test.dart
+      - run: flutter test test/desktop_update_test.dart test/desktop_shell_test.dart test/connected_apps_test.dart
       - run: flutter build windows --release --target lib/desktop_shell.dart --dart-define=DESKTOP_BUILD=${{ github.run_number }} --dart-define=DESKTOP_ASSET=MyFounderHQ-Windows-x64.zip
       - name: Build and package updater
         shell: pwsh

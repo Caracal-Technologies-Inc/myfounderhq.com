@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:core_desktop/connected_apps.dart';
 import 'desktop_update.dart';
 import 'workspace_store.dart';
 import 'workspace_widgets.dart';
@@ -439,6 +440,12 @@ class _DesktopHomeState extends State<DesktopHome> {
             selected: _section == 'Home',
             onTap: () => _openSection('Home'),
           ),
+          _navRow(
+            icon: Icons.apps_outlined,
+            label: 'Connected Apps',
+            selected: _section == 'Connected Apps',
+            onTap: () => _openSection('Connected Apps'),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 13, 10, 2),
             child: Row(
@@ -694,7 +701,9 @@ class _DesktopHomeState extends State<DesktopHome> {
             ),
           ),
         Expanded(
-          child: category != null && page != null ? _pageContent(category, page) : Center(
+          child: _section == 'Connected Apps'
+              ? const ConnectedAppsPanel(current: CoreProduct.headquarters)
+              : category != null && page != null ? _pageContent(category, page) : Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(

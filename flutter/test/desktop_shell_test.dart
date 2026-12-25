@@ -101,6 +101,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('HQ discovers MAGIC in Connected Apps without modifying workspaces', (tester) async {
+    desktopSize(tester);
+    final store = WorkspaceStore.memory();
+    final before = store.load().toJson();
+    await tester.pumpWidget(MyFounderHqDesktop(store: store));
+    await tester.tap(find.text('Connected Apps'));
+    await tester.pumpAndSettle();
+    expect(find.text('MAGIC Business Suite'), findsOneWidget);
+    expect(find.text('Get desktop build'), findsOneWidget);
+    expect(store.load().toJson(), before);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('add and rename category, add page, edit element, and reopen saved workspace', (tester) async {
     desktopSize(tester);
     final store = WorkspaceStore.memory();
