@@ -625,7 +625,7 @@ class _DesktopHomeState extends State<DesktopHome> {
         ? '${category.title} / ${page.title}' : _section;
     final bodyText = switch (_section) {
       'Home' => 'Organize your catalog, orders, storefronts and customers. Payment and storefront connections are not configured yet.',
-      'Profile' => 'Your account is not connected yet.',
+      'Profile' => null,
       'About' => 'ShopSpace.ai desktop • Build $desktopBuild',
       _ => 'This section is not configured yet.',
     };
@@ -680,7 +680,7 @@ class _DesktopHomeState extends State<DesktopHome> {
             ),
           ),
         Expanded(
-          child: _section == 'Connected Apps'
+          child: (_section == 'Connected Apps' || _section == 'Profile')
               ? const ConnectedAppsPanel(current: CoreProduct.shopspace)
               : category != null && page != null ? _pageContent(category, page) : Center(
             child: Padding(
@@ -841,4 +841,5 @@ class _WorkspaceEditorDialogState extends State<_WorkspaceEditorDialog> {
     ],
   );
 }
+
 

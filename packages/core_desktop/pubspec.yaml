@@ -1,5 +1,5 @@
 name: core_desktop
-description: Shared core desktop app discovery and launch contracts.
+description: Shared core desktop app discovery, launch and account connection.
 publish_to: none
 version: 0.1.0
 environment:
@@ -8,8 +8,10 @@ dependencies:
   flutter:
     sdk: flutter
   path: ^1.9.1
+  crypto: 3.0.7
 dev_dependencies:
   flutter_test:
     sdk: flutter
 flutter:
   uses-material-design: true
+

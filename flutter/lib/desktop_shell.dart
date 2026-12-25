@@ -646,7 +646,7 @@ class _DesktopHomeState extends State<DesktopHome> {
         ? '${category.title} / ${page.title}' : _section;
     final bodyText = switch (_section) {
       'Home' => null,
-      'Profile' => 'Your account is not connected yet.',
+      'Profile' => null,
       'About' => 'MyFounderHQ desktop • Build $desktopBuild',
       _ => 'This workspace is not connected to data yet.',
     };
@@ -701,7 +701,7 @@ class _DesktopHomeState extends State<DesktopHome> {
             ),
           ),
         Expanded(
-          child: _section == 'Connected Apps'
+          child: (_section == 'Connected Apps' || _section == 'Profile')
               ? const ConnectedAppsPanel(current: CoreProduct.headquarters)
               : category != null && page != null ? _pageContent(category, page) : Center(
             child: Padding(
@@ -855,3 +855,4 @@ class _WorkspaceEditorDialogState extends State<_WorkspaceEditorDialog> {
     ],
   );
 }
+

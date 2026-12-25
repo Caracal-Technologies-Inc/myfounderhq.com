@@ -625,7 +625,7 @@ class _DesktopHomeState extends State<DesktopHome> {
         ? '${category.title} / ${page.title}' : _section;
     final bodyText = switch (_section) {
       'Home' => 'Create and organize production projects, media, templates and print-on-demand work.',
-      'Profile' => 'Your account is not connected yet.',
+      'Profile' => null,
       'About' => 'MAGIC Business Suite desktop • Build $desktopBuild',
       _ => 'This section is not configured yet.',
     };
@@ -680,7 +680,7 @@ class _DesktopHomeState extends State<DesktopHome> {
             ),
           ),
         Expanded(
-          child: _section == 'Connected Apps'
+          child: (_section == 'Connected Apps' || _section == 'Profile')
               ? const ConnectedAppsPanel(current: CoreProduct.magic)
               : category != null && page != null ? _pageContent(category, page) : Center(
             child: Padding(
@@ -841,3 +841,4 @@ class _WorkspaceEditorDialogState extends State<_WorkspaceEditorDialog> {
     ],
   );
 }
+
