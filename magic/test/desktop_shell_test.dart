@@ -92,7 +92,8 @@ void main() {
     await tester.tap(find.text('Connected Apps'));
     await tester.pumpAndSettle();
     expect(find.text('MyFounderHQ'), findsOneWidget);
-    expect(find.text('Get desktop build'), findsOneWidget);
+    expect(find.text('ShopSpace.ai'), findsOneWidget);
+    expect(find.text('Get desktop build'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
 
@@ -247,3 +248,4 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+

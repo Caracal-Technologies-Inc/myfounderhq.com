@@ -1,0 +1,20 @@
+name: shopspace
+description: ShopSpace.ai — core desktop commerce application.
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  crypto: ^3.0.6
+  path: ^1.9.1
+  core_desktop:
+    path: ../packages/core_desktop
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+flutter:
+  uses-material-design: true
+

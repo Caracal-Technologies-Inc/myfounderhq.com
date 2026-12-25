@@ -10,7 +10,9 @@ enum CoreProduct {
   headquarters('MyFounderHQ', 'Manage', 'MyFounderHQ', 'myfounderhq_flutter.exe',
       'mfhq-desktop.marker', 'MyFounderHQUpdater', 'desktop-v', 'MyFounderHQ'),
   magic('MAGIC Business Suite', 'Produce', 'MagicBusinessSuite', 'magic_business_suite.exe',
-      'magic-desktop.marker', 'MagicBusinessSuiteUpdater', 'magic-v', 'MagicBusinessSuite');
+      'magic-desktop.marker', 'MagicBusinessSuiteUpdater', 'magic-v', 'MagicBusinessSuite'),
+  shopspace('ShopSpace.ai', 'Sell', 'ShopSpace', 'shopspace.exe',
+      'shopspace-desktop.marker', 'ShopSpaceUpdater', 'shopspace-v', 'ShopSpace');
 
   const CoreProduct(this.title, this.role, this.directory, this.windowsExe,
       this.marker, this.macHelper, this.tagPrefix, this.assetPrefix);
@@ -32,11 +34,11 @@ enum CoreProduct {
     try {
       final markerFile = File(win ? p.join(root.path, marker) : p.join(root.path, 'Contents', 'Resources', marker));
       if (!markerFile.existsSync()) return false;
-      final expected = this == CoreProduct.magic ? 'MAGIC Business Suite Desktop' : 'MyFounderHQ Desktop';
+      final expected = '$title Desktop';
       if (markerFile.readAsStringSync().trim().split('\n').first.trim() != expected) return false;
       return win
           ? File(p.join(root.path, windowsExe)).existsSync() &&
-            File(p.join(root.path, this == CoreProduct.magic ? 'magic_business_suite_updater.exe' : 'myfounderhq_updater.exe')).existsSync()
+            File(p.join(root.path, switch (this) { CoreProduct.headquarters => 'myfounderhq_updater.exe', CoreProduct.magic => 'magic_business_suite_updater.exe', CoreProduct.shopspace => 'shopspace_updater.exe' })).existsSync()
           : File(p.join(root.path, 'Contents', 'Info.plist')).existsSync() &&
             File(p.join(root.path, 'Contents', 'Helpers', macHelper)).existsSync();
     } on FileSystemException {
@@ -162,7 +164,7 @@ class _ConnectedAppsPanelState extends State<ConnectedAppsPanel> {
               IconButton(tooltip: 'Refresh installed apps', onPressed: _busy ? null : () => setState(() => _status = null), icon: const Icon(Icons.refresh)),
             ]),
             const SizedBox(height: 8),
-            Text('Open the other core application on this device, or download its desktop build.', style: TextStyle(color: scheme.onSurfaceVariant)),
+            Text('Open the other core applications on this device, or download their desktop builds.', style: TextStyle(color: scheme.onSurfaceVariant)),
             const SizedBox(height: 20),
             for (final product in peers) ...[
               Builder(builder: (context) {
@@ -177,7 +179,7 @@ class _ConnectedAppsPanelState extends State<ConnectedAppsPanel> {
                       Row(children: [
                         Container(width: 48, height: 48,
                           decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: BorderRadius.circular(12)),
-                          child: Icon(product == CoreProduct.magic ? Icons.auto_awesome : Icons.space_dashboard_outlined, color: scheme.onPrimaryContainer)),
+                          child: Icon(switch (product) {CoreProduct.headquarters => Icons.space_dashboard_outlined, CoreProduct.magic => Icons.auto_awesome, CoreProduct.shopspace => Icons.storefront_outlined}, color: scheme.onPrimaryContainer)),
                         const SizedBox(width: 14),
                         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(product.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
@@ -211,3 +213,4 @@ class _ConnectedAppsPanelState extends State<ConnectedAppsPanel> {
     );
   }
 }
+
