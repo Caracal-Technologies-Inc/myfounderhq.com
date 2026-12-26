@@ -58,7 +58,7 @@ class _DesktopHomeState extends State<DesktopHome> {
   double? _progress;
   String? _status;
   String _section = 'Home';
-  final Set<String> _expanded = {};
+  final Set<String> _expanded = {WorkspaceDocument.buildId, WorkspaceDocument.employeesId};
   WorkspaceDocument _document = WorkspaceDocument.defaults();
   late final WorkspaceStore _store;
   String? _categoryId;
@@ -84,6 +84,7 @@ class _DesktopHomeState extends State<DesktopHome> {
   }
 
   IconData _categoryIcon(WorkspaceCategory category) {
+    if (category.id == WorkspaceDocument.employeesId) return Icons.groups_outlined;
     final index = int.tryParse(category.id.replaceFirst('seed-category-', ''));
     return index != null && index >= 0 && index < _seedIcons.length
         ? _seedIcons[index] : Icons.folder_outlined;
@@ -127,6 +128,7 @@ class _DesktopHomeState extends State<DesktopHome> {
       _categoryId = categoryId;
       _pageId = pageId;
       _section = 'Workspace';
+      _expanded.add(_document.workspaceForCategory(categoryId).id);
       _expanded.add(categoryId);
       _compactSidebar = false;
     });
@@ -164,16 +166,50 @@ class _DesktopHomeState extends State<DesktopHome> {
     ) ?? false;
   }
 
-  Future<void> _addCategory() async {
+  Future<void> _addWorkspace() async {
+    final result = await _edit(heading: 'Add workspace',
+      reserved: _document.workspaces.map((item) => item.title));
+    if (!mounted || result == null) return;
+    late String workspaceId;
+    if (_commit((draft) {
+      workspaceId = draft.allocateId();
+      draft.workspaces.add(WorkspaceGroup(workspaceId, result.$1, []));
+    })) {
+      setState(() => _expanded.add(workspaceId));
+    }
+  }
+
+  Future<void> _renameWorkspace(WorkspaceGroup workspace) async {
+    final result = await _edit(heading: 'Rename workspace', initialTitle: workspace.title,
+      reserved: _document.workspaces.where((item) => item.id != workspace.id).map((item) => item.title));
+    if (!mounted || result == null) return;
+    _commit((draft) => draft.workspace(workspace.id).title = result.$1);
+  }
+
+  Future<void> _deleteWorkspace(WorkspaceGroup workspace) async {
+    final confirmed = await _confirmDelete(workspace.title,
+      'This removes the workspace, its categories, pages and every widget inside them.');
+    if (!mounted || !confirmed) return;
+    final selected = workspace.categories.any((category) => category.id == _categoryId);
+    if (_commit((draft) => draft.workspaces.removeWhere((item) => item.id == workspace.id))) {
+      _expanded.remove(workspace.id);
+      for (final category in workspace.categories) {
+        _expanded.remove(category.id);
+      }
+      if (selected) _openSection('Home');
+    }
+  }
+
+  Future<void> _addCategory(WorkspaceGroup workspace) async {
     final result = await _edit(heading: 'Add category',
-      reserved: _document.categories.map((item) => item.title));
+      reserved: workspace.categories.map((item) => item.title));
     if (!mounted || result == null) return;
     late String categoryId;
     late String pageId;
     if (_commit((draft) {
       categoryId = draft.allocateId();
       pageId = draft.allocateId();
-      draft.categories.add(WorkspaceCategory(categoryId, result.$1,
+      draft.workspace(workspace.id).categories.add(WorkspaceCategory(categoryId, result.$1,
         [WorkspacePage(pageId, 'Overview', [])]));
     })) {
       _openPage(categoryId, pageId);
@@ -182,7 +218,7 @@ class _DesktopHomeState extends State<DesktopHome> {
 
   Future<void> _renameCategory(WorkspaceCategory category) async {
     final result = await _edit(heading: 'Rename category', initialTitle: category.title,
-      reserved: _document.categories.where((item) => item.id != category.id).map((item) => item.title));
+      reserved: _document.workspaceForCategory(category.id).categories.where((item) => item.id != category.id).map((item) => item.title));
     if (!mounted || result == null) return;
     _commit((draft) => draft.category(category.id).title = result.$1);
   }
@@ -203,7 +239,7 @@ class _DesktopHomeState extends State<DesktopHome> {
   Future<void> _deleteCategory(WorkspaceCategory category) async {
     final confirmed = await _confirmDelete(category.title, 'This removes the category, all of its pages and their elements.');
     if (!mounted || !confirmed) return;
-    if (_commit((draft) => draft.categories.removeWhere((item) => item.id == category.id))) {
+    if (_commit((draft) => draft.workspaceForCategory(category.id).categories.removeWhere((item) => item.id == category.id))) {
       _expanded.remove(category.id);
       if (_categoryId == category.id) _openSection('Home');
     }
@@ -278,6 +314,57 @@ class _DesktopHomeState extends State<DesktopHome> {
     _commit((draft) => draft.page(category.id, page.id).elements.removeWhere((item) => item.id == element.id));
   }
 
+  Future<void> _moveCategory(WorkspaceCategory category) async {
+    final source = _document.workspaceForCategory(category.id);
+    final destinations = _document.workspaces.where((workspace) =>
+      workspace.id != source.id && !workspace.categories.any((item) =>
+        item.title.trim().toLowerCase() == category.title.trim().toLowerCase())).toList();
+    final destinationId = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Move category to workspace'),
+        children: [
+          if (destinations.isEmpty)
+            const Padding(padding: EdgeInsets.all(18),
+              child: Text('No other workspace can accept this category.')),
+          for (final workspace in destinations)
+            SimpleDialogOption(onPressed: () => Navigator.pop(context, workspace.id),
+              child: Text(workspace.title)),
+          SimpleDialogOption(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        ],
+      ),
+    );
+    if (!mounted || destinationId == null) return;
+    if (_commit((draft) {
+      final item = draft.category(category.id);
+      draft.workspace(source.id).categories.remove(item);
+      draft.workspace(destinationId).categories.add(item);
+    })) {
+      setState(() => _expanded.add(destinationId));
+    }
+  }
+
+  Widget _workspaceMenu(WorkspaceGroup workspace) => PopupMenuButton<String>(
+    tooltip: 'Manage ${workspace.title}',
+    enabled: _storageError == null,
+    onSelected: (choice) {
+      switch (choice) {
+        case 'add': _addCategory(workspace);
+        case 'rename': _renameWorkspace(workspace);
+        case 'delete': _deleteWorkspace(workspace);
+      }
+    },
+    itemBuilder: (context) => const [
+      PopupMenuItem(value: 'add', child: Text('Add category')),
+      PopupMenuItem(value: 'rename', child: Text('Rename workspace')),
+      PopupMenuItem(value: 'delete', child: Text('Delete workspace')),
+    ],
+    child: const Padding(
+      padding: EdgeInsets.all(5),
+      child: Icon(Icons.more_horiz, size: 18, color: _muted),
+    ),
+  );
+
   Widget _categoryMenu(WorkspaceCategory category) => PopupMenuButton<String>(
     tooltip: 'Manage ${category.title}',
     enabled: _storageError == null,
@@ -286,12 +373,14 @@ class _DesktopHomeState extends State<DesktopHome> {
       switch (choice) {
         case 'add': _addPage(category);
         case 'rename': _renameCategory(category);
+        case 'move': _moveCategory(category);
         case 'delete': _deleteCategory(category);
       }
     },
     itemBuilder: (context) => const [
       PopupMenuItem(value: 'add', child: Text('Add page')),
       PopupMenuItem(value: 'rename', child: Text('Rename category')),
+      PopupMenuItem(value: 'move', child: Text('Move category')),
       PopupMenuItem(value: 'delete', child: Text('Delete category')),
     ],
     child: const Padding(
@@ -367,10 +456,10 @@ class _DesktopHomeState extends State<DesktopHome> {
     required VoidCallback onTap,
     bool selected = false,
     Widget? trailing,
-    bool nested = false,
+    int depth = 0,
   }) {
     return Padding(
-      padding: EdgeInsets.only(left: nested ? 30 : 9, right: 9, top: 2, bottom: 2),
+      padding: EdgeInsets.only(left: 9.0 + depth * 15, right: 9, top: 2, bottom: 2),
       child: Material(
         color: selected ? const Color(0xFFE7E4FA) : Colors.transparent,
         borderRadius: BorderRadius.circular(9),
@@ -381,7 +470,7 @@ class _DesktopHomeState extends State<DesktopHome> {
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 11),
             child: Row(
               children: [
-                Icon(icon, size: nested ? 16 : 20, color: selected ? _accent : _muted),
+                Icon(icon, size: depth > 0 ? 16 : 20, color: selected ? _accent : _muted),
                 const SizedBox(width: 11),
                 Expanded(child: Text(
                   label,
@@ -452,9 +541,9 @@ class _DesktopHomeState extends State<DesktopHome> {
               children: [
                 const Expanded(child: Text('WORKSPACES', style: TextStyle(color: _muted, letterSpacing: 1.1, fontSize: 10, fontWeight: FontWeight.w700))),
                 IconButton(
-                  tooltip: 'Add category',
+                  tooltip: 'Add workspace',
                   visualDensity: VisualDensity.compact,
-                  onPressed: _storageError == null ? _addCategory : null,
+                  onPressed: _storageError == null ? _addWorkspace : null,
                   icon: const Icon(Icons.add, size: 20, color: _accent),
                 ),
               ],
@@ -464,40 +553,71 @@ class _DesktopHomeState extends State<DesktopHome> {
             child: ListView(
               padding: const EdgeInsets.only(bottom: 10),
               children: [
-                for (final category in _document.categories) ...[
+                for (final workspace in _document.workspaces) ...[
                   _navRow(
-                    icon: _categoryIcon(category),
-                    label: category.title,
-                    selected: _categoryId == category.id,
+                    icon: workspace.id == WorkspaceDocument.maintainId
+                        ? Icons.home_repair_service_outlined
+                        : workspace.id == WorkspaceDocument.buildId
+                            ? Icons.construction_outlined : Icons.workspaces_outline,
+                    label: workspace.title,
+                    selected: _categoryId != null &&
+                        workspace.categories.any((category) => category.id == _categoryId),
                     onTap: () => setState(() {
-                      if (!_expanded.add(category.id)) {
-                        _expanded.remove(category.id);
-                      }
+                      if (!_expanded.add(workspace.id)) _expanded.remove(workspace.id);
                     }),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(_expanded.contains(category.id) ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
+                        Icon(_expanded.contains(workspace.id) ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
                           size: 17, color: _muted),
-                        _categoryMenu(category),
+                        _workspaceMenu(workspace),
                       ],
                     ),
                   ),
-                  if (_expanded.contains(category.id)) ...[
-                    for (final page in category.pages)
+                  if (_expanded.contains(workspace.id)) ...[
+                    for (final category in workspace.categories) ...[
                       _navRow(
-                        icon: Icons.article_outlined,
-                        label: page.title,
-                        nested: true,
-                        selected: _pageId == page.id,
-                        onTap: () => _openPage(category.id, page.id),
+                        icon: _categoryIcon(category),
+                        label: category.title,
+                        depth: 1,
+                        selected: _categoryId == category.id,
+                        onTap: () => setState(() {
+                          if (!_expanded.add(category.id)) _expanded.remove(category.id);
+                        }),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(_expanded.contains(category.id) ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
+                              size: 17, color: _muted),
+                            _categoryMenu(category),
+                          ],
+                        ),
                       ),
-                    if (category.pages.isEmpty)
+                      if (_expanded.contains(category.id)) ...[
+                        for (final page in category.pages)
+                          _navRow(
+                            icon: category.id == WorkspaceDocument.employeesId
+                                ? Icons.person_outline : Icons.article_outlined,
+                            label: page.title,
+                            depth: 2,
+                            selected: _pageId == page.id,
+                            onTap: () => _openPage(category.id, page.id),
+                          ),
+                        if (category.pages.isEmpty)
+                          _navRow(
+                            icon: Icons.add,
+                            label: 'Add page',
+                            depth: 2,
+                            onTap: () => _addPage(category),
+                          ),
+                      ],
+                    ],
+                    if (workspace.categories.isEmpty)
                       _navRow(
                         icon: Icons.add,
-                        label: 'Add page',
-                        nested: true,
-                        onTap: () => _addPage(category),
+                        label: 'Add category',
+                        depth: 1,
+                        onTap: () => _addCategory(workspace),
                       ),
                   ],
                 ],
@@ -643,7 +763,7 @@ class _DesktopHomeState extends State<DesktopHome> {
     final category = _selectedCategory;
     final page = _selectedPage;
     final title = category != null && page != null
-        ? '${category.title} / ${page.title}' : _section;
+        ? '${_document.workspaceForCategory(category.id).title} / ${category.title} / ${page.title}' : _section;
     final bodyText = switch (_section) {
       'Home' => null,
       'Profile' => null,

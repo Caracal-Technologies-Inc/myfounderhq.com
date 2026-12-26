@@ -68,10 +68,48 @@ class WorkspaceCategory {
       };
 }
 
-class WorkspaceDocument {
-  WorkspaceDocument(this.categories, {this.nextId = 1});
+class WorkspaceGroup {
+  WorkspaceGroup(this.id, this.title, this.categories);
+  final String id;
+  String title;
   final List<WorkspaceCategory> categories;
+
+  factory WorkspaceGroup.fromJson(Map<String, dynamic> json) => WorkspaceGroup(
+    json['id'] as String,
+    json['title'] as String,
+    (json['categories'] as List<dynamic>)
+        .map((value) => WorkspaceCategory.fromJson(value as Map<String, dynamic>))
+        .toList(),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'categories': categories.map((category) => category.toJson()).toList(),
+  };
+}
+
+class WorkspaceDocument {
+  WorkspaceDocument(this.workspaces, {this.nextId = 1});
+  final List<WorkspaceGroup> workspaces;
   int nextId;
+
+  static const maintainId = 'seed-workspace-maintain';
+  static const buildId = 'seed-workspace-build';
+  static const employeesId = 'seed-category-employees';
+  static const screenshotterId = 'seed-page-screenshotter';
+
+  Iterable<WorkspaceCategory> get categories =>
+      workspaces.expand((workspace) => workspace.categories);
+
+  static List<WorkspaceGroup> _initialWorkspaces(List<WorkspaceCategory> existing) => [
+    WorkspaceGroup(maintainId, 'MAINTAIN', existing),
+    WorkspaceGroup(buildId, 'BUILD', [
+      WorkspaceCategory(employeesId, 'Employees', [
+        WorkspacePage(screenshotterId, 'Screenshotter', []),
+      ]),
+    ]),
+  ];
 
   factory WorkspaceDocument.defaults() {
     const defaults = <String, int>{
@@ -85,29 +123,40 @@ class WorkspaceDocument {
       'Task Completion Methods': 5,
       'Product Launch Rules': 3,
     };
-    return WorkspaceDocument([
+    return WorkspaceDocument(_initialWorkspaces([
       for (final (index, entry) in defaults.entries.indexed)
         WorkspaceCategory('seed-category-$index', entry.key,
             [WorkspacePage('seed-page-$index', 'Overview', [])], target: entry.value),
-    ]);
+    ]));
   }
 
   factory WorkspaceDocument.fromJson(Map<String, dynamic> json) {
-    if (json['schema'] != 1) throw const FormatException('Unsupported workspace data version.');
-    final document = WorkspaceDocument(
-      (json['categories'] as List<dynamic>)
-          .map((value) => WorkspaceCategory.fromJson(value as Map<String, dynamic>))
-          .toList(),
-      nextId: json['nextId'] as int,
-    );
+    final schema = json['schema'];
+    if (schema != 1 && schema != 2) throw const FormatException('Unsupported workspace data version.');
+    // Schema 1 had no workspace level. Preserve every existing category,
+    // including custom categories, page IDs, and widget data, under MAINTAIN.
+    final groups = schema == 1
+        ? _initialWorkspaces((json['categories'] as List<dynamic>)
+            .map((value) => WorkspaceCategory.fromJson(value as Map<String, dynamic>))
+            .toList())
+        : (json['workspaces'] as List<dynamic>)
+            .map((value) => WorkspaceGroup.fromJson(value as Map<String, dynamic>))
+            .toList();
+    final document = WorkspaceDocument(groups, nextId: json['nextId'] as int);
     if (document.nextId < 1) throw const FormatException('Invalid workspace data.');
     final ids = <String>{};
-    for (final category in document.categories) {
-      if (!ids.add(category.id)) throw const FormatException('Duplicate workspace ID.');
-      for (final page in category.pages) {
-        if (!ids.add(page.id)) throw const FormatException('Duplicate workspace ID.');
-        for (final element in page.elements) {
-          if (!ids.add(element.id)) throw const FormatException('Duplicate workspace ID.');
+    void validate(String id) {
+      if (!ids.add(id)) throw const FormatException('Duplicate workspace ID.');
+    }
+    for (final workspace in document.workspaces) {
+      validate(workspace.id);
+      for (final category in workspace.categories) {
+        validate(category.id);
+        for (final page in category.pages) {
+          validate(page.id);
+          for (final element in page.elements) {
+            validate(element.id);
+          }
         }
       }
     }
@@ -115,12 +164,15 @@ class WorkspaceDocument {
   }
 
   Map<String, dynamic> toJson() => {
-        'schema': 1,
+        'schema': 2,
         'nextId': nextId,
-        'categories': categories.map((category) => category.toJson()).toList(),
+        'workspaces': workspaces.map((workspace) => workspace.toJson()).toList(),
       };
 
   WorkspaceDocument copy() => WorkspaceDocument.fromJson(toJson());
+  WorkspaceGroup workspace(String id) => workspaces.firstWhere((item) => item.id == id);
+  WorkspaceGroup workspaceForCategory(String id) =>
+      workspaces.firstWhere((item) => item.categories.any((category) => category.id == id));
   WorkspaceCategory category(String id) => categories.firstWhere((item) => item.id == id);
   WorkspacePage page(String categoryId, String pageId) =>
       category(categoryId).pages.firstWhere((item) => item.id == pageId);
